@@ -1,13 +1,16 @@
 const sqlite3 = require('sqlite3');
 const { open } = require('sqlite');
 
+// En local : ./database.db | Sur Fly.io : /data/database.db (volume persistant)
+const DB_PATH = process.env.DB_PATH || './database.db';
+
 let _db = null;
 
 async function setupDatabase() {
     if (_db) return _db;
 
     _db = await open({
-        filename: './database.db',
+        filename: DB_PATH,
         driver: sqlite3.Database
     });
 
