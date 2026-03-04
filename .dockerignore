@@ -1,0 +1,7 @@
+node_modules
+.env
+database.db
+runtime_config.json
+*.md
+.git
+.gitignore

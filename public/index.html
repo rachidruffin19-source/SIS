@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="fr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Info Scout</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="bg-orbs">
+        <div class="orb orb-1"></div>
+        <div class="orb orb-2"></div>
+    </div>
+
+    <div class="container">
+
+        <!-- HEADER -->
+        <header>
+            <div class="header-left">
+                <span class="logo-icon">◈</span>
+                <div>
+                    <h1>Smart Info Scout</h1>
+                    <p class="subtitle">Veille technologique · IA</p>
+                </div>
+            </div>
+            <div class="header-right">
+                <div class="tg-status" id="tgStatus">
+                    <span class="tg-dot"></span>
+                    <span id="tgLabel">Telegram...</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- STATS -->
+        <section class="stats-row">
+            <div class="stat">
+                <div class="stat-num" id="statTotal">—</div>
+                <div class="stat-label">Articles</div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat">
+                <div class="stat-num" id="statHigh">—</div>
+                <div class="stat-label">Score élevé</div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat">
+                <div class="stat-num" id="statAvg">—</div>
+                <div class="stat-label">Score moyen</div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat">
+                <div class="stat-num" id="statSources">—</div>
+                <div class="stat-label">Sources</div>
+            </div>
+            <div class="stat-divider"></div>
+            <div class="stat">
+                <div class="stat-num" id="statScanHours">—</div>
+                <div class="stat-label">Prochains scans</div>
+            </div>
+        </section>
+
+        <!-- COMMANDES -->
+        <section class="commands-row">
+            <button class="cmd-btn primary" id="btnScan" onclick="triggerScan()">
+                <span class="cmd-icon">▶</span> Lancer un scan
+            </button>
+            <div class="filter-group">
+                <button class="filter-btn active" data-filter="all" onclick="setFilter('all',this)">Tous</button>
+                <button class="filter-btn" data-filter="high" onclick="setFilter('high',this)">≥ 70</button>
+                <button class="filter-btn" data-filter="medium" onclick="setFilter('medium',this)">40–69</button>
+                <button class="filter-btn" data-filter="low" onclick="setFilter('low',this)">&lt; 40</button>
+            </div>
+            <div class="sort-group">
+                <select id="sortSelect" onchange="renderPosts()">
+                    <option value="date">Date</option>
+                    <option value="score">Score</option>
+                </select>
+                <select id="sourceSelect" onchange="renderPosts()">
+                    <option value="all">Toutes les sources</option>
+                </select>
+                <select id="tagSelect" onchange="renderPosts()">
+                    <option value="all">Tous les tags</option>
+                </select>
+            </div>
+        </section>
+
+        <!-- FEED -->
+        <main id="feed">
+            <div class="loading">
+                <div class="spinner"></div>
+                <span>Chargement...</span>
+            </div>
+        </main>
+
+        <!-- FOOTER TELEGRAM STATUS -->
+        <footer id="tgFooter">
+            <div class="tg-footer-inner" id="tgDetail">
+                <span class="tg-label-full">Telegram</span>
+                <span id="tgDetailText">Vérification...</span>
+                <button class="test-btn" onclick="testTelegram()">Envoyer un message test</button>
+            </div>
+            <div class="last-update" id="lastUpdate">—</div>
+        </footer>
+
+    </div>
+
+    <script>
+        let allPosts = [];
+        let currentFilter = 'all';
+
+        // ── Formatage ──────────────────────────────
+        function formatDate(d) {
+            return new Date(d).toLocaleDateString('fr-FR', {
+                day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+            });
+        }
+
+        function scoreClass(s) {
+            return s >= 70 ? 'score-high' : s >= 40 ? 'score-medium' : 'score-low';
+        }
+
+        // ── Stats ──────────────────────────────────
+        async function loadStats() {
+            try {
+                const s = await fetch('/api/stats').then(r => r.json());
+                document.getElementById('statTotal').textContent = s.total;
+                document.getElementById('statHigh').textContent = s.highScore;
+                document.getElementById('statAvg').textContent = `${s.avgScore}/100`;
+                document.getElementById('statSources').textContent = s.sources.length;
+                document.getElementById('statScanHours').textContent =
+                    (s.nextScanHours || []).map(h => `${h}h`).join(' & ');
+
+                populateSelect('sourceSelect', s.sources, 'source', 'all', 'Toutes les sources');
+                populateSelect('tagSelect', s.tags, 'tag', 'all', 'Tous les tags');
+            } catch (e) { }
+        }
+
+        function populateSelect(id, items, key, allVal, allLabel) {
+            const sel = document.getElementById(id);
+            const current = sel.value;
+            const existing = [...sel.options].map(o => o.value);
+            items.forEach(item => {
+                if (!existing.includes(item[key])) {
+                    const o = document.createElement('option');
+                    o.value = item[key];
+                    o.textContent = `${item[key]} (${item.count})`;
+                    sel.appendChild(o);
+                }
+            });
+            sel.value = current;
+        }
+
+        // ── Telegram Status ────────────────────────
+        async function loadTgStatus() {
+            try {
+                const s = await fetch('/api/telegram-status').then(r => r.json());
+                const dot = document.getElementById('tgStatus');
+                const label = document.getElementById('tgLabel');
+                const detail = document.getElementById('tgDetailText');
+                if (s.connected) {
+                    dot.classList.add('online');
+                    label.textContent = s.botName || 'Connecté';
+                    detail.textContent = `Bot: ${s.botName} · Chat ID: ${hideId(s.chatId)}`;
+                } else {
+                    dot.classList.add('offline');
+                    label.textContent = 'Non configuré';
+                    detail.textContent = s.reason || 'Vérifiez le fichier .env';
+                }
+            } catch (e) {
+                document.getElementById('tgLabel').textContent = 'Erreur';
+            }
+        }
+
+        function hideId(id) {
+            if (!id) return '—';
+            const s = String(id);
+            return s.slice(0, 4) + '****' + s.slice(-2);
+        }
+
+        // ── Scan manuel ────────────────────────────
+        async function triggerScan() {
+            const btn = document.getElementById('btnScan');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="cmd-icon spin">◌</span> Scan en cours...';
+            try {
+                await fetch('/api/scan', { method: 'POST' });
+                setTimeout(() => {
+                    btn.disabled = false;
+                    btn.innerHTML = '<span class="cmd-icon">▶</span> Lancer un scan';
+                    loadStats();
+                    loadPosts();
+                }, 3000);
+            } catch (e) {
+                btn.disabled = false;
+                btn.innerHTML = '<span class="cmd-icon">▶</span> Lancer un scan';
+            }
+        }
+
+        async function testTelegram() {
+            alert('Pour tester, envoyez /aide à votre bot sur Telegram.');
+        }
+
+        // ── Filtres & Tri ──────────────────────────
+        function setFilter(filter, btn) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderPosts();
+        }
+
+        function renderPosts() {
+            const feed = document.getElementById('feed');
+            const sortBy = document.getElementById('sortSelect').value;
+            const sourceF = document.getElementById('sourceSelect').value;
+            const tagF = document.getElementById('tagSelect').value;
+
+            let posts = allPosts.filter(p => {
+                const okScore = currentFilter === 'all' ? true
+                    : currentFilter === 'high' ? p.score >= 70
+                        : currentFilter === 'medium' ? p.score >= 40 && p.score < 70
+                            : p.score < 40;
+                const okSource = sourceF === 'all' || p.source === sourceF;
+                const okTag = tagF === 'all' || p.tag === tagF;
+                return okScore && okSource && okTag;
+            });
+
+            posts.sort((a, b) => sortBy === 'score'
+                ? b.score - a.score
+                : new Date(b.created_at) - new Date(a.created_at)
+            );
+
+            if (posts.length === 0) {
+                feed.innerHTML = '<div class="empty">Aucun article correspondant.</div>';
+                return;
+            }
+
+            feed.innerHTML = posts.map(p => `
+                <article class="card" onclick="window.open('${p.post_id}','_blank')">
+                    <div class="card-top">
+                        <div class="card-meta">
+                            <span class="score ${scoreClass(p.score)}">${p.score}</span>
+                            <span class="tag-badge tag-${(p.tag || 'Divers').toLowerCase().replace('é', 'e')}">${p.tag || 'Divers'}</span>
+                            <span class="source-name">${p.source || ''}</span>
+                        </div>
+                        <span class="card-date">${formatDate(p.created_at)}</span>
+                    </div>
+                    <h2 class="card-title">${p.title}</h2>
+                    <p class="card-summary">${p.summary || 'Résumé non disponible.'}</p>
+                    <div class="card-read">Lire l'article →</div>
+                </article>
+            `).join('');
+        }
+
+        // ── Load Posts ─────────────────────────────
+        async function loadPosts() {
+            try {
+                allPosts = await fetch('/api/posts').then(r => r.json());
+                document.getElementById('lastUpdate').textContent =
+                    'Mis à jour : ' + new Date().toLocaleTimeString('fr-FR');
+                renderPosts();
+            } catch (e) {
+                document.getElementById('feed').innerHTML =
+                    '<div class="error">Serveur inaccessible. Vérifiez que <code>node index.js</code> tourne.</div>';
+            }
+        }
+
+        // ── Init ───────────────────────────────────
+        async function init() {
+            await Promise.all([loadStats(), loadPosts(), loadTgStatus()]);
+        }
+
+        init();
+        setInterval(() => { loadStats(); loadPosts(); }, 30000);
+    </script>
+</body>
+
+</html>
